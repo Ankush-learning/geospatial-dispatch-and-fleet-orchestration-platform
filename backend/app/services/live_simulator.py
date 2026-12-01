@@ -320,6 +320,7 @@ async def _run_autonomous_incident(eid: str):
     aid = None
     call_sign = ""
     code = ""
+    completed_ok = False
     try:
         await _wait_if_paused(2.0)
         if not _sim_running:
@@ -528,6 +529,7 @@ async def _run_autonomous_incident(eid: str):
             )
             await db.commit()
 
+        completed_ok = True
         _stats["completed_count"] += 1
         feed_entry = _record_feed("COMPLETED", f"{code} completed at {hname}; {call_sign} AVAILABLE", code, call_sign)
         await _broadcast({
@@ -544,6 +546,15 @@ async def _run_autonomous_incident(eid: str):
         print(f"[LiveSim] Mission {eid} error: {exc}")
     finally:
         _active_mission_tasks.pop(eid, None)
+        if not completed_ok and aid:
+            try:
+                async with AsyncSessionLocal() as db:
+                    await db.execute(text("UPDATE public.ambulances SET status = 'AVAILABLE' WHERE ambulance_id = CAST(:aid AS uuid)"), {"aid": aid})
+                    await db.execute(text("UPDATE public.emergencies SET status = 'COMPLETED', resolved_at = NOW() WHERE emergency_id = CAST(:eid AS uuid) AND status NOT IN ('COMPLETED','CANCELLED')"), {"eid": eid})
+                    await db.execute(text("UPDATE public.dispatches SET status = 'COMPLETED' WHERE emergency_id = CAST(:eid AS uuid) AND status = 'ACTIVE'"), {"eid": eid})
+                    await db.commit()
+            except Exception:
+                pass
 
 
 async def _spawn_one_emergency() -> Optional[str]:
@@ -626,9 +637,14 @@ async def _simulation_loop():
                 _active_mission_tasks.pop(k, None)
 
             if len(_active_mission_tasks) < _stats["max_concurrent"]:
-                eid = await _spawn_one_emergency()
-                if eid:
-                    _active_mission_tasks[eid] = asyncio.create_task(_run_autonomous_incident(eid))
+                # Guard against DB flooding: check real DB active count & available fleet before spawning
+                async with AsyncSessionLocal() as db:
+                    db_active = (await db.execute(text("SELECT COUNT(*) FROM public.emergencies WHERE status NOT IN ('COMPLETED','CANCELLED')"))).scalar() or 0
+                    db_avail = (await db.execute(text("SELECT COUNT(*) FROM public.ambulances WHERE status = 'AVAILABLE'"))).scalar() or 0
+                if db_active < _stats["max_concurrent"] and db_avail >= 2:
+                    eid = await _spawn_one_emergency()
+                    if eid:
+                        _active_mission_tasks[eid] = asyncio.create_task(_run_autonomous_incident(eid))
         except asyncio.CancelledError:
             break
         except Exception as exc:
@@ -637,8 +653,8 @@ async def _simulation_loop():
 
 
 async def start_simulation(
-    max_concurrent: int = 4,
-    spawn_interval_s: int = 6,
+    max_concurrent: int = 3,
+    spawn_interval_s: int = 12,
     speed_multiplier: float = 2.0,
 ) -> Dict[str, Any]:
     global _sim_running, _sim_spawning, _sim_paused, _sim_loop_task
