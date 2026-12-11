@@ -38,7 +38,7 @@ qgs_content = '''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
     <!-- LAYER 1: Metropolitan Hospital Coverage Buffers (2.5 km service zone) -->
     <maplayer autoRefreshTime="0" hasScaleBasedVisibilityFlag="0" id="iers_hosp_coverage_metro" maxScale="0" minScale="1e+08" refreshOnNotifyEnabled="0" type="vector">
       <id>iers_hosp_coverage_metro</id>
-      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='iers_dev_local' sslmode=disable key='hospital_id' srid=4326 type=Polygon table="iers"."v_hospital_coverage_metropolitan" (coverage_geom) sql=</datasource>
+      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='${POSTGRES_PASSWORD}' sslmode=disable key='hospital_id' srid=4326 type=Polygon table="iers"."v_hospital_coverage_metropolitan" (coverage_geom) sql=</datasource>
       <layername>1. Hospital 2.5km Service Buffers (PostGIS View)</layername>
       <srs>
         <spatialrefsys><srid>4326</srid><authid>EPSG:4326</authid></spatialrefsys>
@@ -60,7 +60,7 @@ qgs_content = '''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
     <!-- LAYER 2: Complete Metropolitan Road Network (40,394 Segments) -->
     <maplayer autoRefreshTime="0" hasScaleBasedVisibilityFlag="0" id="iers_metropolitan_roads" maxScale="0" minScale="1e+08" refreshOnNotifyEnabled="0" type="vector">
       <id>iers_metropolitan_roads</id>
-      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='iers_dev_local' sslmode=disable key='road_id' srid=4326 type=LineString table="iers"."roads" (geom) sql=</datasource>
+      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='${POSTGRES_PASSWORD}' sslmode=disable key='road_id' srid=4326 type=LineString table="iers"."roads" (geom) sql=</datasource>
       <layername>2. Metropolitan Road Network (40,394 Edges - PostGIS)</layername>
       <srs>
         <spatialrefsys><srid>4326</srid><authid>EPSG:4326</authid></spatialrefsys>
@@ -116,7 +116,7 @@ qgs_content = '''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
     <!-- LAYER 3: Metropolitan Road Intersections (29,385 Nodes) -->
     <maplayer autoRefreshTime="0" hasScaleBasedVisibilityFlag="1" id="iers_metropolitan_nodes" maxScale="0" minScale="25000" refreshOnNotifyEnabled="0" type="vector">
       <id>iers_metropolitan_nodes</id>
-      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='iers_dev_local' sslmode=disable key='node_id' srid=4326 type=Point table="iers"."road_nodes" (location) sql=</datasource>
+      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='${POSTGRES_PASSWORD}' sslmode=disable key='node_id' srid=4326 type=Point table="iers"."road_nodes" (location) sql=</datasource>
       <layername>3. Road Network Vertices (29,385 Nodes - PostGIS)</layername>
       <srs>
         <spatialrefsys><srid>4326</srid><authid>EPSG:4326</authid></spatialrefsys>
@@ -138,7 +138,7 @@ qgs_content = '''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
     <!-- LAYER 4: Metropolitan Hospitals & Trauma Hubs (Hubballi & Dharwad) -->
     <maplayer autoRefreshTime="0" hasScaleBasedVisibilityFlag="0" id="iers_hospitals_metro" maxScale="0" minScale="1e+08" refreshOnNotifyEnabled="0" type="vector">
       <id>iers_hospitals_metro</id>
-      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='iers_dev_local' sslmode=disable key='hospital_id' srid=4326 type=Point table="iers"."hospitals" (geom) sql=</datasource>
+      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='${POSTGRES_PASSWORD}' sslmode=disable key='hospital_id' srid=4326 type=Point table="iers"."hospitals" (geom) sql=</datasource>
       <layername>4. Hospitals &amp; Trauma Hubs (Hubballi &amp; Dharwad - PostGIS)</layername>
       <srs>
         <spatialrefsys><srid>4326</srid><authid>EPSG:4326</authid></spatialrefsys>
@@ -161,7 +161,7 @@ qgs_content = '''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
     <!-- LAYER 5: Metropolitan Emergency Fleet (ALS/BLS Stations) -->
     <maplayer autoRefreshTime="0" hasScaleBasedVisibilityFlag="0" id="iers_ambulances_metro" maxScale="0" minScale="1e+08" refreshOnNotifyEnabled="0" type="vector">
       <id>iers_ambulances_metro</id>
-      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='iers_dev_local' sslmode=disable key='ambulance_id' srid=4326 type=Point table="iers"."ambulances" (geom) sql=</datasource>
+      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='${POSTGRES_PASSWORD}' sslmode=disable key='ambulance_id' srid=4326 type=Point table="iers"."ambulances" (geom) sql=</datasource>
       <layername>5. Emergency Fleet Units (Hubballi &amp; Dharwad - PostGIS)</layername>
       <srs>
         <spatialrefsys><srid>4326</srid><authid>EPSG:4326</authid></spatialrefsys>
@@ -207,7 +207,7 @@ qgs_content = '''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
     <!-- LAYER 6: Campus Reference Dataset (Preserved in campus_reference schema) -->
     <maplayer autoRefreshTime="0" hasScaleBasedVisibilityFlag="1" id="campus_ref_roads" maxScale="0" minScale="50000" refreshOnNotifyEnabled="0" type="vector">
       <id>campus_ref_roads</id>
-      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='iers_dev_local' sslmode=disable key='edge_id' srid=4326 type=LineString table="campus_reference"."road_network_edges" (geom) sql=</datasource>
+      <datasource>dbname='iers_db' host=localhost port=5434 user='iers_user' password='${POSTGRES_PASSWORD}' sslmode=disable key='edge_id' srid=4326 type=LineString table="campus_reference"."road_network_edges" (geom) sql=</datasource>
       <layername>6. Campus Micro-Navigation Reference (Preserved)</layername>
       <srs>
         <spatialrefsys><srid>4326</srid><authid>EPSG:4326</authid></spatialrefsys>

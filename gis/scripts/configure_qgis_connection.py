@@ -1,13 +1,14 @@
+import os
 from qgis.PyQt.QtCore import QSettings
 
-qs = QSettings('C:/Users/acer/AppData/Roaming/QGIS/QGIS3/profiles/default/QGIS/QGIS3.ini', QSettings.IniFormat)
+qs = QSettings(os.getenv('QGIS_INI_PATH', 'QGIS3.ini'), QSettings.IniFormat)
 qs.beginGroup('PostgreSQL/connections/IERS PostGIS')
 qs.setValue('service', '')
-qs.setValue('host', 'localhost')
-qs.setValue('port', '5434')
-qs.setValue('database', 'iers_db')
-qs.setValue('username', 'iers_user')
-qs.setValue('password', 'iers_dev_local')
+qs.setValue('host', os.getenv('POSTGRES_HOST', 'localhost'))
+qs.setValue('port', os.getenv('POSTGRES_PORT', '5434'))
+qs.setValue('database', os.getenv('POSTGRES_DB', 'emergency_db'))
+qs.setValue('username', os.getenv('POSTGRES_USER', 'iers_user'))
+qs.setValue('password', os.getenv('POSTGRES_PASSWORD', ''))
 qs.setValue('authcfg', '')
 qs.setValue('sslmode', 'SslDisable')
 qs.setValue('publicOnly', False)

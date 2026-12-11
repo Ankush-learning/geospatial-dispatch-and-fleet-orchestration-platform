@@ -242,19 +242,10 @@
             <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Email</label>
             <input id="reg-email" type="email" required placeholder="you@iers.gov.in" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-[#F4F6FA] text-sm focus:outline-none focus:border-[#1C1D21]" />
           </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Password</label>
-              <input id="reg-password" type="password" required minlength="4" placeholder="Min 4 chars" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-[#F4F6FA] text-sm focus:outline-none focus:border-[#1C1D21]" />
-            </div>
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Account role</label>
-              <select id="reg-role" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-[#F4F6FA] text-sm">
-                <option value="CITIZEN">Citizen</option>
-                <option value="AMBULANCE_OPERATOR">Ambulance Operator</option>
-                <option value="HOSPITAL_STAFF">Hospital Staff</option>
-              </select>
-            </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Password</label>
+            <input id="reg-password" type="password" required minlength="8" placeholder="Min 8 chars (letters + digits)" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-[#F4F6FA] text-sm focus:outline-none focus:border-[#1C1D21]" />
+            <p class="text-[11px] text-slate-500 mt-1">Self-registration creates a Citizen account. Operator &amp; Hospital Staff accounts are provisioned by Dispatchers.</p>
           </div>
           <div id="reg-error" class="hidden text-xs text-[#EF4444] font-medium"></div>
           <button type="submit" class="w-full py-3 rounded-xl bg-[#B8F432] hover:bg-[#a6e61e] text-[#142405] text-sm font-semibold transition">Create account &amp; enter portal</button>
@@ -533,14 +524,18 @@
               <option value="15.3647,75.1240,15.35258,75.12439">Vidyanagar → KLE Suchirayu Hospital</option>
               <option value="15.46444,75.01067,15.4215,75.0528">District Hospital Dharwad → SDM Medical</option>
             </select>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-3 gap-2">
               <div>
-                <label class="block text-caption text-[#6E737D] mb-1">Vehicle Height (m)</label>
-                <input id="rt-height" type="number" step="0.1" value="2.4" class="w-full px-3 py-2 rounded-xl border border-[#E6E8EC] bg-[#F4F5F7] font-mono" />
+                <label class="block text-caption text-[#6E737D] mb-1">Height (m)</label>
+                <input id="rt-height" type="number" step="0.1" min="0.5" value="2.4" class="w-full px-3 py-2 rounded-xl border border-[#E6E8EC] bg-[#F4F5F7] font-mono" />
               </div>
               <div>
-                <label class="block text-caption text-[#6E737D] mb-1">Vehicle Width (m)</label>
-                <input id="rt-width" type="number" step="0.1" value="2.2" class="w-full px-3 py-2 rounded-xl border border-[#E6E8EC] bg-[#F4F5F7] font-mono" />
+                <label class="block text-caption text-[#6E737D] mb-1">Width (m)</label>
+                <input id="rt-width" type="number" step="0.1" min="0.5" value="2.2" class="w-full px-3 py-2 rounded-xl border border-[#E6E8EC] bg-[#F4F5F7] font-mono" />
+              </div>
+              <div>
+                <label class="block text-caption text-[#6E737D] mb-1">Weight (t)</label>
+                <input id="rt-weight" type="number" step="0.5" min="0.5" value="3.5" class="w-full px-3 py-2 rounded-xl border border-[#E6E8EC] bg-[#F4F5F7] font-mono" />
               </div>
             </div>
             <button onclick="runRouteComparison()" class="w-full py-2.5 rounded-xl bg-[#1C1D21] text-[#B8F432]">
@@ -580,7 +575,7 @@
         <section id="view-disp-diagnostics" class="view-panel hidden space-y-6 text-xs">
           <div class="bg-white rounded-2xl border border-[#E6E8EC] p-6 space-y-3">
             <h3 class="">Data Architecture &amp; Storage Transparency (Read-Only, Zero Secrets)</h3>
-            <p class="text-[#6E737D]">Every table below lives in PostgreSQL 17.5 + PostGIS 3.5.2 + pgRouting 3.7.3 (`iers_db`, schema `iers`). Map tiles are served from OpenStreetMap Standard + Native PyQGIS.</p>
+            <p class="text-[#6E737D]">Every table below lives in PostgreSQL + PostGIS + pgRouting (`emergency_db`, schema `public`). Map tiles are served via Native PyQGIS + PostGIS.</p>
             <div id="storage-inventory-table" class="overflow-x-auto pt-2"></div>
           </div>
         </section>
@@ -1148,9 +1143,10 @@
       const algo = document.getElementById('rt-algo').value;
       const vh = parseFloat(document.getElementById('rt-height')?.value || '2.4');
       const vw = parseFloat(document.getElementById('rt-width')?.value || '2.2');
+      const vwt = parseFloat(document.getElementById('rt-weight')?.value || '3.5');
       const res = await apiFetch('/api/v1/routing/compare', {
         method: 'POST',
-        body: JSON.stringify({ start_lat: slat, start_lon: slon, end_lat: elat, end_lon: elon, algorithm: algo, vehicle_height: vh, vehicle_width: vw }),
+        body: JSON.stringify({ start_lat: slat, start_lon: slon, end_lat: elat, end_lon: elon, algorithm: algo, vehicle_height: vh, vehicle_width: vw, vehicle_weight: vwt }),
       });
       layers.route.clearLayers();
       if (res.normal_vehicle) L.polyline(res.normal_vehicle.coordinates, { color: '#6E737D', weight: 4, dashArray: '6,6' }).addTo(layers.route);
@@ -1161,14 +1157,14 @@
         routeMap.fitBounds(line.getBounds(), { padding: [30, 30] });
       }
       document.getElementById('rt-results').innerHTML = `
-        <div class="text-caption font-mono text-[#6E737D]">KNN Nodes: ${res.start_node} → ${res.end_node} · Clearance: ${vh}m × ${vw}m</div>
+        <div class="text-caption font-mono text-[#6E737D]">KNN Nodes: ${res.start_node} → ${res.end_node} · Clearance: ${vh}m × ${vw}m × ${vwt}t</div>
         <div class="p-3 rounded-xl bg-[#F4F5F7]">
           <div class="font-bold">Ordinary Vehicle (Strict One-Way)</div>
           <div class="text-small">${res.normal_vehicle ? `${res.normal_vehicle.total_distance_km} km · ${Math.round(res.normal_vehicle.total_duration_seconds)}s (${res.normal_vehicle.edge_count} edges)` : 'No feasible path under clearance'}</div>
         </div>
         <div class="p-3 rounded-xl bg-[#1C1D21] text-white">
-          <div class="font-bold text-[#B8F432]">Ambulance (Emergency Exemptions)</div>
-          <div class="text-small">${res.ambulance ? `${res.ambulance.total_distance_km} km · ${Math.round(res.ambulance.total_duration_seconds)}s (${res.ambulance.edge_count} edges · ${res.ambulance.contraflow_edges_used} contraflow)` : 'No feasible path under clearance'}</div>
+          <div class="font-bold text-[#B8F432]">Ambulance (Simulated Priority Exemptions)</div>
+          <div class="text-small">${res.ambulance ? `${res.ambulance.total_distance_km} km · ${Math.round(res.ambulance.simulated_priority_duration_seconds)}s sim / ${Math.round(res.ambulance.physical_duration_seconds)}s phys (${res.ambulance.edge_count} edges · ${res.ambulance.contraflow_edges_used} contraflow)` : 'No feasible path under clearance'}</div>
           ${res.ambulance?.road_summary ? `<div class="text-caption text-white/60 mt-1">Via: ${res.ambulance.road_summary.slice(0, 4).join(' → ')}</div>` : ''}
         </div>
       `;
@@ -2281,7 +2277,6 @@
             name: document.getElementById('reg-name').value.trim(),
             email: document.getElementById('reg-email').value.trim(),
             password: document.getElementById('reg-password').value,
-            role: document.getElementById('reg-role').value,
           }),
         });
         const data = await res.json();

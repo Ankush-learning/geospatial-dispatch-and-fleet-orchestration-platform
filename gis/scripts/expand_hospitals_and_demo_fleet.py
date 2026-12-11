@@ -4,10 +4,19 @@ seed 28 geographically distributed DEMO/SIMULATED ambulance units across both ci
 snap all entities strictly to giant-component road_nodes, and run multi-pair Dijkstra & A* tests.
 """
 import json
+import os
 import psycopg2
 
-DSN = "host=localhost port=5432 dbname=emergency_db user=postgres password=Ankush@2007"
-OSM_PATH = r"C:\Projects\Intelligent-Emergency-Response\gis\data\osm_hospitals_hubballi_dharwad.json"
+DSN = os.getenv(
+    "IERS_PG_DSN",
+    f"host={os.getenv('POSTGRES_HOST', 'localhost')} port={os.getenv('POSTGRES_PORT', '5434')} "
+    f"dbname={os.getenv('POSTGRES_DB', 'emergency_db')} user={os.getenv('POSTGRES_USER', 'iers_user')} "
+    f"password={os.getenv('POSTGRES_PASSWORD', '')}",
+)
+OSM_PATH = os.getenv(
+    "OSM_HOSPITALS_PATH",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "osm_hospitals_hubballi_dharwad.json")),
+)
 
 DEMO_FLEET = [
     # Hubballi units (16)

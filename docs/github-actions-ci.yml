@@ -1,0 +1,77 @@
+name: CI — Security, Routing & PostGIS Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-and-security-tests:
+    name: Unit, Security & API Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run unit, security, OSM parser, and routing tests
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+          ENVIRONMENT: "development"
+          IERS_JWT_SECRET: "ci-test-ephemeral-signing-key-at-least-32-bytes-long"
+        run: |
+          pytest -v \
+            tests/test_core.py \
+            tests/test_osm_clearance_parser.py \
+            tests/test_security_and_auth.py \
+            tests/test_pgrouting_service.py
+
+  postgis-pgrouting-integration:
+    name: Live PostGIS + pgRouting Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgis:
+        image: pgrouting/pgrouting:17-3.5-3.7.3
+        env:
+          POSTGRES_DB: emergency_db
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_ephemeral_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d emergency_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run live PostGIS & pgRouting A* vs Dijkstra optimality tests
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+          ENVIRONMENT: "development"
+          IERS_JWT_SECRET: "ci-test-ephemeral-signing-key-at-least-32-bytes-long"
+          TEST_POSTGIS_URL: "postgresql+asyncpg://ci_user:ci_ephemeral_password@localhost:5432/emergency_db"
+        run: pytest -v tests/test_pgrouting_service.py -k "live_postgis"

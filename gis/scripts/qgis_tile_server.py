@@ -40,7 +40,11 @@ CRS_3857 = QgsCoordinateReferenceSystem("EPSG:3857")
 project.setCrs(CRS_3857)
 
 uri = (
-    "dbname='emergency_db' host=localhost port=5432 user='postgres' password='Ankush@2007' "
+    f"dbname='{os.getenv('POSTGRES_DB', 'emergency_db')}' "
+    f"host={os.getenv('POSTGRES_HOST', 'localhost')} "
+    f"port={os.getenv('POSTGRES_PORT', '5434')} "
+    f"user='{os.getenv('POSTGRES_USER', 'iers_user')}' "
+    f"password='{os.getenv('POSTGRES_PASSWORD', '')}' "
     "sslmode=disable key='road_id' srid=4326 type=LineString table=\"public\".\"roads\" (geom) sql="
 )
 roads_lyr = QgsVectorLayer(uri, "Hubballi-Dharwad Roads (emergency_db)", "postgres")

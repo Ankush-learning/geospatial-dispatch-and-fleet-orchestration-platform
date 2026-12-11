@@ -1,14 +1,20 @@
 """
-Role-Scoped Stakeholder Portal Routers — Unified onto emergency_db (schema: public)
+Role-Scoped Stakeholder Portal Routers — Canonical emergency_db (schema: public)
 """
 from typing import Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
 from app.core.database import get_db
 from app.core.auth import require_roles, hash_password
-from app.services.pgrouting_service import find_nearest_road_node, compute_pgrouting_path
+from app.schemas import (
+    HospitalCsvCommitRequest,
+    HospitalCsvPreviewRequest,
+    HospitalFacilityUpdateRequest,
+    ProvisionUserRequest,
+)
+from app.services.pgrouting_service import compute_pgrouting_path
 from app.services.csv_import_service import get_sample_csv, parse_and_validate_csv, execute_hospital_csv_import
 
 router = APIRouter(prefix="/api/v1", tags=["Stakeholder Portals"])
@@ -65,10 +71,15 @@ async def citizen_track_emergency(
 
     route = None
     if inc["amb_node"] and inc["nearest_node_id"] and inc["status"] not in ("COMPLETED", "CANCELLED"):
-        route = await compute_pgrouting_path(db, int(inc["amb_node"]), int(inc["nearest_node_id"]), algorithm="ASTAR", vehicle_mode="AMBULANCE")
+        route = await compute_pgrouting_path(
+            db, int(inc["amb_node"]), int(inc["nearest_node_id"]), algorithm="ASTAR", vehicle_mode="AMBULANCE"
+        )
 
     events = (await db.execute(
-        text("SELECT new_status, remarks, created_at FROM public.emergency_events WHERE emergency_id = CAST(:iid AS uuid) ORDER BY created_at DESC"),
+        text(
+            "SELECT new_status, remarks, created_at "
+            "FROM public.emergency_events WHERE emergency_id = CAST(:iid AS uuid) ORDER BY created_at DESC"
+        ),
         {"iid": incident_id},
     )).mappings().all()
 
@@ -109,22 +120,12 @@ async def hospital_my_facility(
 
 @router.patch("/hospital/my-facility")
 async def hospital_update_my_facility(
-    payload: dict,
+    payload: HospitalFacilityUpdateRequest,
     db: AsyncSession = Depends(get_db),
     user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF")),
 ):
     hid = _staff_hid(user)
-    total_beds = int(payload.get("total_beds", 0))
-    icu_avail = int(payload.get("icu_available", 0))
-    trauma_beds = int(payload.get("trauma_beds_available", 0))
-    ed_cap = int(payload.get("emergency_dept_capacity", 0))
-    if any(x < 0 for x in (total_beds, icu_avail, trauma_beds, ed_cap)):
-        raise HTTPException(status_code=400, detail="Capacity values must be non-negative")
-    if icu_avail > total_beds or trauma_beds > total_beds:
-        raise HTTPException(status_code=400, detail="ICU/Trauma beds cannot exceed total_beds")
-
-    svc_status = (payload.get("service_status") or "OPERATIONAL").upper()
-    svc_notes = (payload.get("service_notes") or "").strip()
+    svc_notes = payload.service_notes.strip()
 
     await db.execute(
         text("""
@@ -134,7 +135,15 @@ async def hospital_update_my_facility(
                 service_status = :sst, service_notes = :snt
             WHERE hospital_id = CAST(:hid AS uuid)
         """),
-        {"tb": total_beds, "icu": icu_avail, "trb": trauma_beds, "edc": ed_cap, "sst": svc_status, "snt": svc_notes, "hid": hid},
+        {
+            "tb": payload.total_beds,
+            "icu": payload.icu_available,
+            "trb": payload.trauma_beds_available,
+            "edc": payload.emergency_dept_capacity,
+            "sst": payload.service_status,
+            "snt": svc_notes,
+            "hid": hid,
+        },
     )
     await db.execute(
         text("""
@@ -143,7 +152,16 @@ async def hospital_update_my_facility(
                 trauma_beds_available, emergency_dept_capacity, service_status, remarks
             ) VALUES (CAST(:hid AS uuid), :cb, :tb, :icu, :trb, :edc, :sst, :rem)
         """),
-        {"hid": hid, "cb": user["email"], "tb": total_beds, "icu": icu_avail, "trb": trauma_beds, "edc": ed_cap, "sst": svc_status, "rem": svc_notes or "Manual capacity update"},
+        {
+            "hid": hid,
+            "cb": user["email"],
+            "tb": payload.total_beds,
+            "icu": payload.icu_available,
+            "trb": payload.trauma_beds_available,
+            "edc": payload.emergency_dept_capacity,
+            "sst": payload.service_status,
+            "rem": svc_notes or "Manual capacity update",
+        },
     )
     await db.commit()
     return await hospital_my_facility(db, user)
@@ -191,29 +209,51 @@ async def hospital_capacity_history(
 @router.get("/hospital/csv/template")
 async def hospital_csv_template(user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF"))):
     hid = _staff_hid(user)
-    return Response(content=get_sample_csv(hid), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=iers_hospital_template.csv"})
+    return Response(
+        content=get_sample_csv(hid),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=iers_hospital_template.csv"},
+    )
 
 
 @router.post("/hospital/csv/preview")
-async def hospital_csv_preview(payload: dict, user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF"))):
+async def hospital_csv_preview(
+    payload: HospitalCsvPreviewRequest,
+    user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF")),
+):
     hid = _staff_hid(user)
     try:
-        return parse_and_validate_csv(payload.get("csv_text") or "", hid, payload.get("mapping"))
+        return parse_and_validate_csv(payload.csv_text, hid, payload.mapping)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/hospital/csv/commit")
-async def hospital_csv_commit(payload: dict, db: AsyncSession = Depends(get_db), user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF"))):
+async def hospital_csv_commit(
+    payload: HospitalCsvCommitRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF")),
+):
     hid = _staff_hid(user)
     try:
-        return await execute_hospital_csv_import(db, payload.get("csv_text") or "", payload.get("filename") or "upload.csv", hid, user["email"], payload.get("import_mode") or "UPDATE_EXISTING", payload.get("mapping"))
+        return await execute_hospital_csv_import(
+            db,
+            payload.csv_text,
+            payload.filename,
+            hid,
+            user["email"],
+            payload.import_mode,
+            payload.mapping,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/hospital/csv/history")
-async def hospital_csv_history(db: AsyncSession = Depends(get_db), user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF"))):
+async def hospital_csv_history(
+    db: AsyncSession = Depends(get_db),
+    user: Dict[str, Any] = Depends(require_roles("HOSPITAL_STAFF")),
+):
     hid = _staff_hid(user)
     res = await db.execute(
         text("""
@@ -239,7 +279,10 @@ def _op_aid(user: Dict[str, Any]) -> str:
 
 
 @router.get("/operator/my-unit")
-async def operator_my_unit(db: AsyncSession = Depends(get_db), user: Dict[str, Any] = Depends(require_roles("AMBULANCE_OPERATOR"))):
+async def operator_my_unit(
+    db: AsyncSession = Depends(get_db),
+    user: Dict[str, Any] = Depends(require_roles("AMBULANCE_OPERATOR")),
+):
     aid = _op_aid(user)
     unit = (await db.execute(
         text("""
@@ -250,6 +293,8 @@ async def operator_my_unit(db: AsyncSession = Depends(get_db), user: Dict[str, A
         """),
         {"aid": aid},
     )).mappings().first()
+    if not unit:
+        raise HTTPException(status_code=404, detail="Assigned ambulance unit not found")
     active_inc = (await db.execute(
         text("""
             SELECT e.emergency_id::text AS id, e.incident_code, e.incident_type, e.severity AS priority,
@@ -267,7 +312,10 @@ async def operator_my_unit(db: AsyncSession = Depends(get_db), user: Dict[str, A
 
 
 @router.get("/operator/history")
-async def operator_history(db: AsyncSession = Depends(get_db), user: Dict[str, Any] = Depends(require_roles("AMBULANCE_OPERATOR"))):
+async def operator_history(
+    db: AsyncSession = Depends(get_db),
+    user: Dict[str, Any] = Depends(require_roles("AMBULANCE_OPERATOR")),
+):
     aid = _op_aid(user)
     res = await db.execute(
         text("""
@@ -287,8 +335,18 @@ async def operator_history(db: AsyncSession = Depends(get_db), user: Dict[str, A
 # 4. DISPATCHER GIS BBOX & STORAGE ARCHITECTURE (emergency_db.public)
 # ============================================================================
 @router.get("/gis/roads-bbox")
-async def get_roads_by_bbox(min_lon: float, min_lat: float, max_lon: float, max_lat: float, zoom: int = 12, db: AsyncSession = Depends(get_db)):
+async def get_roads_by_bbox(
+    min_lon: float = Query(..., ge=-180.0, le=180.0),
+    min_lat: float = Query(..., ge=-90.0, le=90.0),
+    max_lon: float = Query(..., ge=-180.0, le=180.0),
+    max_lat: float = Query(..., ge=-90.0, le=90.0),
+    zoom: int = Query(12, ge=1, le=22),
+    db: AsyncSession = Depends(get_db),
+):
     """3-Tier multi-scale PostGIS road query with display-only ST_SimplifyPreserveTopology (routing graph untouched)."""
+    if min_lon >= max_lon or min_lat >= max_lat:
+        raise HTTPException(status_code=422, detail="Invalid bounding box: min must be strictly less than max")
+
     if zoom <= 10:
         hw_filter = "highway IN ('trunk', 'trunk_link', 'primary', 'primary_link')"
         tol = 0.001
@@ -314,9 +372,13 @@ async def get_roads_by_bbox(min_lon: float, min_lat: float, max_lon: float, max_
             "type": "Feature",
             "geometry": r["geometry"],
             "properties": {
-                "road_id": r["road_id"], "name": r["name"] or f"{r['highway']} road", "highway": r["highway"],
-                "is_oneway": bool(r["is_oneway"]), "is_blocked": bool(r["is_blocked"]),
-                "is_emergency_corridor": bool(r["is_emergency_corridor"]), "traffic_multiplier": float(r["traffic_multiplier"] or 1.0),
+                "road_id": r["road_id"],
+                "name": r["name"] or f"{r['highway']} road",
+                "highway": r["highway"],
+                "is_oneway": bool(r["is_oneway"]),
+                "is_blocked": bool(r["is_blocked"]),
+                "is_emergency_corridor": bool(r["is_emergency_corridor"]),
+                "traffic_multiplier": float(r["traffic_multiplier"] or 1.0),
             },
         }
         for r in res.mappings().all()
@@ -325,7 +387,10 @@ async def get_roads_by_bbox(min_lon: float, min_lat: float, max_lon: float, max_
 
 
 @router.get("/gis/network-diagnostics")
-async def get_gis_network_diagnostics(db: AsyncSession = Depends(get_db)):
+async def get_gis_network_diagnostics(
+    db: AsyncSession = Depends(get_db),
+    _: Dict[str, Any] = Depends(require_roles("DISPATCHER")),
+):
     """Real PostGIS + pgRouting connectivity & topology diagnostics for Hubballi-Dharwad."""
     row = (await db.execute(text("""
         SELECT
@@ -341,12 +406,14 @@ async def get_gis_network_diagnostics(db: AsyncSession = Depends(get_db)):
     """))).mappings().first()
     d = {k: int(v or 0) for k, v in dict(row).items()}
     d["unconnected_hospitals"] = d["total_hospitals"] - d["connected_hospitals"]
-    d["connected_components"] = 5
     return d
 
 
 @router.get("/system/storage-architecture")
-async def get_storage_architecture(db: AsyncSession = Depends(get_db), _: Dict[str, Any] = Depends(require_roles("DISPATCHER"))):
+async def get_storage_architecture(
+    db: AsyncSession = Depends(get_db),
+    _: Dict[str, Any] = Depends(require_roles("DISPATCHER")),
+):
     tables = [
         ("roads", "Hubballi-Dharwad Road Network + Traffic Weights", "geom (LineString, 4326)", "Persistent GIS"),
         ("road_nodes", "Routing Graph Vertices", "location (Point, 4326)", "Persistent GIS"),
@@ -366,44 +433,45 @@ async def get_storage_architecture(db: AsyncSession = Depends(get_db), _: Dict[s
     for tname, purpose, scol, cat in tables:
         cnt = (await db.execute(text(f"SELECT count(*) FROM public.{tname}"))).scalar()
         inv.append({"table": f"public.{tname}", "purpose": purpose, "spatial_column": scol, "category": cat, "row_count": int(cnt or 0)})
-    return {"database": "emergency_db (PostgreSQL 18 + PostGIS 3.6 + pgRouting 4.0)", "schema": "public", "inventory": inv}
+    return {"database": "emergency_db (PostgreSQL + PostGIS + pgRouting)", "schema": "public", "inventory": inv}
 
 
 # ============================================================================
 # 5. USER & OPERATOR ACCESS PROVISIONING (Dispatcher-Authorized)
 # ============================================================================
-@router.post("/users")
+@router.post("/users", status_code=201)
 async def create_stakeholder_user(
-    payload: dict,
+    payload: ProvisionUserRequest,
     db: AsyncSession = Depends(get_db),
     _: Dict[str, Any] = Depends(require_roles("DISPATCHER")),
 ):
     """
-    Create a new CITIZEN, DISPATCHER, HOSPITAL_STAFF, or AMBULANCE_OPERATOR account.
-    For AMBULANCE_OPERATOR, pass assigned_entity_id as ambulance UUID or code (e.g. 'AMB_02').
-    For HOSPITAL_STAFF, pass assigned_entity_id as hospital UUID or code (e.g. 'HOSP_01').
+    Dispatcher-authorized provisioning of CITIZEN, DISPATCHER, HOSPITAL_STAFF, or AMBULANCE_OPERATOR accounts.
+    Requires explicit assigned_entity_id (UUID or code) for AMBULANCE_OPERATOR and HOSPITAL_STAFF.
     """
-    name = (payload.get("name") or "").strip()
-    email = (payload.get("email") or "").strip().lower()
-    password = payload.get("password") or ""
-    role = (payload.get("role") or "").upper()
-    entity_ref = (payload.get("assigned_entity_id") or "").strip() or None
+    name = payload.name.strip()
+    email = payload.email.strip().lower()
+    role = payload.role
+    entity_ref = (payload.assigned_entity_id or "").strip() or None
 
-    if not name or not email or not password or role not in ("CITIZEN", "DISPATCHER", "HOSPITAL_STAFF", "AMBULANCE_OPERATOR"):
-        raise HTTPException(status_code=400, detail="Valid name, email, password, and role are required")
-
-    resolved_entity_id = entity_ref
-    if role == "AMBULANCE_OPERATOR" and entity_ref:
+    resolved_entity_id = None
+    if role == "AMBULANCE_OPERATOR":
         row = (await db.execute(
-            text("SELECT ambulance_id::text FROM public.ambulances WHERE ambulance_id::text = :ref OR ambulance_code = :ref LIMIT 1"),
+            text(
+                "SELECT ambulance_id::text FROM public.ambulances "
+                "WHERE ambulance_id::text = :ref OR ambulance_code = :ref LIMIT 1"
+            ),
             {"ref": entity_ref},
         )).first()
         if not row:
             raise HTTPException(status_code=404, detail=f"Ambulance '{entity_ref}' not found")
         resolved_entity_id = row[0]
-    elif role == "HOSPITAL_STAFF" and entity_ref:
+    elif role == "HOSPITAL_STAFF":
         row = (await db.execute(
-            text("SELECT hospital_id::text FROM public.hospitals WHERE hospital_id::text = :ref OR hospital_code = :ref LIMIT 1"),
+            text(
+                "SELECT hospital_id::text FROM public.hospitals "
+                "WHERE hospital_id::text = :ref OR hospital_code = :ref LIMIT 1"
+            ),
             {"ref": entity_ref},
         )).first()
         if not row:
@@ -415,11 +483,14 @@ async def create_stakeholder_user(
             INSERT INTO public.users (name, email, password_hash, role, assigned_entity_id, is_active)
             VALUES (:name, :email, :pwh, :role, :eid, TRUE)
             ON CONFLICT (email) DO UPDATE
-            SET name = EXCLUDED.name, role = EXCLUDED.role, assigned_entity_id = EXCLUDED.assigned_entity_id, is_active = TRUE
+            SET name = EXCLUDED.name,
+                password_hash = EXCLUDED.password_hash,
+                role = EXCLUDED.role,
+                assigned_entity_id = EXCLUDED.assigned_entity_id,
+                is_active = TRUE
             RETURNING user_id::text, name, email, role, assigned_entity_id
         """),
-        {"name": name, "email": email, "pwh": hash_password(password), "role": role, "eid": resolved_entity_id},
+        {"name": name, "email": email, "pwh": hash_password(payload.password), "role": role, "eid": resolved_entity_id},
     )
     await db.commit()
     return dict(res.mappings().first())
-

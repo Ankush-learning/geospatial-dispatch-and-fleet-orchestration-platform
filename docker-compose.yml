@@ -1,10 +1,11 @@
 version: "3.9"
 
-# ============================================================
-# Intelligent Emergency Response System (IERS)
-# Independent Docker Compose — completely separate from GeoPilot
-# Project: team-04-miniproject
-# ============================================================
+# ============================================================================
+# Geospatial Dispatch & Fleet Orchestration Platform (IERS)
+# Canonical PostgreSQL + PostGIS + pgRouting + FastAPI stack
+# Configure secrets in .env (see .env.example) before running:
+#   docker compose up --build -d
+# ============================================================================
 
 services:
   iers-postgis:
@@ -12,20 +13,46 @@ services:
     container_name: iers-postgis
     restart: unless-stopped
     environment:
-      POSTGRES_DB: iers_db
-      POSTGRES_USER: iers_user
-      POSTGRES_PASSWORD: iers_dev_local
+      POSTGRES_DB: ${POSTGRES_DB:-emergency_db}
+      POSTGRES_USER: ${POSTGRES_USER:-iers_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
     ports:
-      - "5434:5432"      # Host 5434 → avoids clash with local PG18 (5432) and GeoPilot (5433)
+      - "${POSTGRES_PORT:-5434}:5432"
     volumes:
       - iers_postgis_data:/var/lib/postgresql/data
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U iers_user -d iers_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-iers_user} -d ${POSTGRES_DB:-emergency_db}"]
       interval: 10s
+      timeout: 5s
+      retries: 5
+
+  iers-backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: iers-backend
+    restart: unless-stopped
+    depends_on:
+      iers-postgis:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DEBUG: ${DEBUG:-false}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-iers_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@iers-postgis:5432/${POSTGRES_DB:-emergency_db}
+      DB_SCHEMA: public
+      IERS_JWT_SECRET: ${IERS_JWT_SECRET:?IERS_JWT_SECRET must be set in .env}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-43200}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 15s
       timeout: 5s
       retries: 5
 
 volumes:
   iers_postgis_data:
     driver: local
-    name: iers_postgis_data   # Explicitly named, independent of GeoPilot's geopilot_geopilot_data
+    name: iers_postgis_data

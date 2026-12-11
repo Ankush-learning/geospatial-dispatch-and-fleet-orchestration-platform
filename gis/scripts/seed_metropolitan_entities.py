@@ -6,8 +6,16 @@ import os
 import secrets
 import psycopg2
 
-DB_DSN = "host=localhost port=5434 dbname=iers_db user=iers_user password=iers_dev_local"
-OSM_HOSPITALS_PATH = r"C:\Projects\Intelligent-Emergency-Response\gis\data\osm_hospitals_hubballi_dharwad.json"
+DB_DSN = os.getenv(
+    "IERS_PG_DSN",
+    f"host={os.getenv('POSTGRES_HOST', 'localhost')} port={os.getenv('POSTGRES_PORT', '5434')} "
+    f"dbname={os.getenv('POSTGRES_DB', 'emergency_db')} user={os.getenv('POSTGRES_USER', 'iers_user')} "
+    f"password={os.getenv('POSTGRES_PASSWORD', '')}",
+)
+OSM_HOSPITALS_PATH = os.getenv(
+    "OSM_HOSPITALS_PATH",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "osm_hospitals_hubballi_dharwad.json")),
+)
 
 
 def hash_password(password: str) -> str:

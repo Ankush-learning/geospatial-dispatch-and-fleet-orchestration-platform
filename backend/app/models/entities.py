@@ -42,7 +42,7 @@ class IncidentStatus(str, enum.Enum):
 
 class RoadNode(Base):
     __tablename__ = 'road_nodes'
-    __table_args__ = {'schema': 'iers'}
+    __table_args__ = {'schema': 'public'}
 
     node_id = Column(BigInteger, primary_key=True, index=True)
     location = Column(Geometry('POINT', srid=4326), nullable=False)
@@ -60,7 +60,7 @@ class RoadNode(Base):
 
 class RoadEdge(Base):
     __tablename__ = 'roads'
-    __table_args__ = {'schema': 'iers'}
+    __table_args__ = {'schema': 'public'}
 
     road_id = Column(BigInteger, primary_key=True, index=True)
     osm_id = Column(String, nullable=True)
@@ -93,7 +93,7 @@ class RoadEdge(Base):
 
 class Hospital(Base):
     __tablename__ = 'hospitals'
-    __table_args__ = {'schema': 'iers'}
+    __table_args__ = {'schema': 'public'}
 
     id = Column('hospital_id', String(64), primary_key=True, index=True)
     name = Column(String(128), nullable=False)
@@ -122,7 +122,7 @@ class Hospital(Base):
 
 class Ambulance(Base):
     __tablename__ = 'ambulances'
-    __table_args__ = {'schema': 'iers'}
+    __table_args__ = {'schema': 'public'}
 
     id = Column('ambulance_id', String(64), primary_key=True, index=True)
     call_sign = Column(String(64), nullable=False, unique=True)
@@ -166,8 +166,8 @@ class Ambulance(Base):
         }
 
 class Incident(Base):
-    __tablename__ = 'incidents'
-    __table_args__ = {'schema': 'iers'}
+    __tablename__ = 'emergencies'
+    __table_args__ = {'schema': 'public'}
 
     id = Column('incident_id', String(64), primary_key=True, index=True)
     caller_name = Column(String(128), default='Emergency Caller')

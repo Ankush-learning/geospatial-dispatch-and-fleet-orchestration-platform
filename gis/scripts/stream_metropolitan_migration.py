@@ -1,14 +1,9 @@
+import os
 import psycopg2
 import sys
 
-src_conn = psycopg2.connect(
-    host='localhost', port=5432, dbname='emergency_db',
-    user='postgres', password='Ankush@2007'
-)
-dst_conn = psycopg2.connect(
-    host='localhost', port=5434, dbname='iers_db',
-    user='iers_user', password='iers_dev_local'
-)
+src_conn = psycopg2.connect(os.environ["IERS_SRC_DSN"])
+dst_conn = psycopg2.connect(os.environ["IERS_DST_DSN"])
 
 print('Connected to source (5432) and destination (5434).')
 

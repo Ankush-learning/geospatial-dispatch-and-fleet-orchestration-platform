@@ -244,15 +244,16 @@ async def _drive_leg(
 
 
 async def _rank_best_ambulance(db, inc_lat: float, inc_lon: float, inc_node: int, priority: str):
-    """Select top 3 spatially nearest AVAILABLE ambulances and rank by real pgRouting A* ETA + suitability."""
+    """Select top 5 spatially nearest AVAILABLE ambulances (geography KNN) and rank by real pgRouting A* ETA + suitability."""
     candidates = (await db.execute(
         text("""
             SELECT a.ambulance_id::text, a.call_sign, a.vehicle_type,
-                   (SELECT n.node_id FROM public.road_nodes n ORDER BY n.location <-> a.current_location::geometry LIMIT 1) AS amb_node_id
+                   a.height_meters, a.width_meters, a.weight_tons,
+                   (SELECT n.node_id FROM public.road_nodes n ORDER BY n.location::geography <-> a.current_location::geography LIMIT 1) AS amb_node_id
             FROM public.ambulances a
-            WHERE a.status = 'AVAILABLE'
-            ORDER BY a.current_location::geometry <-> ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)
-            LIMIT 3
+            WHERE a.status = 'AVAILABLE' AND a.current_location IS NOT NULL
+            ORDER BY a.current_location::geography <-> ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+            LIMIT 5
         """),
         {"lon": inc_lon, "lat": inc_lat},
     )).mappings().all()
@@ -265,6 +266,9 @@ async def _rank_best_ambulance(db, inc_lat: float, inc_lon: float, inc_node: int
         route = await compute_pgrouting_path(
             db, int(c["amb_node_id"]), int(inc_node),
             algorithm="ASTAR", vehicle_mode="AMBULANCE",
+            vehicle_height=float(c["height_meters"] or 2.4),
+            vehicle_width=float(c["width_meters"] or 2.2),
+            vehicle_weight=float(c["weight_tons"] or 3.5),
         )
         if not route or not route.get("coordinates"):
             continue
@@ -279,7 +283,7 @@ async def _rank_best_ambulance(db, inc_lat: float, inc_lon: float, inc_node: int
 
 
 async def _select_best_hospital(db, inc_lat: float, inc_lon: float, inc_node: int, priority: str):
-    """Select most suitable Hubballi hospital using road-network ETA + ICU/bed capacity + trauma level."""
+    """Select most suitable Hubballi hospital using geography KNN candidate set + road-network ETA + ICU/bed capacity."""
     candidates = (await db.execute(
         text("""
             SELECT hospital_id::text, name, nearest_node_id, icu_available, total_beds, trauma_level,
@@ -287,8 +291,8 @@ async def _select_best_hospital(db, inc_lat: float, inc_lon: float, inc_node: in
             FROM public.hospitals
             WHERE nearest_node_id IS NOT NULL
               AND COALESCE(total_beds, 1) > 0
-            ORDER BY location::geometry <-> ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)
-            LIMIT 4
+            ORDER BY location::geography <-> ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+            LIMIT 10
         """),
         {"lon": inc_lon, "lat": inc_lat},
     )).mappings().all()
@@ -347,19 +351,20 @@ async def _run_autonomous_incident(eid: str):
             aid = amb["ambulance_id"]
             call_sign = amb["call_sign"]
 
-            # Atomically reserve ambulance (FOR UPDATE prevents double-assignment)
-            locked = (await db.execute(
-                text("SELECT status FROM public.ambulances WHERE ambulance_id = CAST(:aid AS uuid) FOR UPDATE"),
+            # Atomically reserve ambulance (single conditional UPDATE prevents cross-worker double-assignment)
+            reserved = (await db.execute(
+                text("""
+                    UPDATE public.ambulances
+                    SET status = 'ASSIGNED', last_location_update = NOW()
+                    WHERE ambulance_id = CAST(:aid AS uuid) AND status = 'AVAILABLE'
+                    RETURNING ambulance_id::text
+                """),
                 {"aid": aid},
             )).scalar()
-            if locked != "AVAILABLE":
+            if not reserved:
                 return
 
             eta1 = max(15, int(round(leg1["total_duration_seconds"])))
-            await db.execute(
-                text("UPDATE public.ambulances SET status = 'ASSIGNED' WHERE ambulance_id = CAST(:aid AS uuid)"),
-                {"aid": aid},
-            )
             disp_id = (await db.execute(
                 text("""
                     INSERT INTO public.dispatches (emergency_id, ambulance_id, status)

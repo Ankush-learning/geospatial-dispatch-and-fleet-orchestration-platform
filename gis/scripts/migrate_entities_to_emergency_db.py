@@ -1,10 +1,11 @@
 """Migrate real OSM hospitals, ambulances, and 4 stakeholder users into
 localhost:5432 / emergency_db / schema public (preserving all roads & nodes)."""
 import json
+import os
 import psycopg2
 
-SRC_DSN = "host=localhost port=5434 dbname=iers_db user=iers_user password=iers_dev_local"
-DST_DSN = "host=localhost port=5432 dbname=emergency_db user=postgres password=Ankush@2007"
+SRC_DSN = os.environ["IERS_SRC_DSN"]
+DST_DSN = os.environ["IERS_DST_DSN"]
 
 
 def main():

@@ -1,10 +1,17 @@
+import os
 import psycopg2
 import networkx as nx
 
-conn = psycopg2.connect(
-    host='localhost', port=5434, dbname='iers_db',
-    user='iers_user', password='iers_dev_local'
-)
+def _connect():
+    return psycopg2.connect(
+        host=os.getenv('POSTGRES_HOST', 'localhost'),
+        port=int(os.getenv('POSTGRES_PORT', '5434')),
+        dbname=os.getenv('POSTGRES_DB', 'emergency_db'),
+        user=os.getenv('POSTGRES_USER', 'iers_user'),
+        password=os.getenv('POSTGRES_PASSWORD', ''),
+    )
+
+conn = _connect()
 cur = conn.cursor()
 
 print('Reading road segments for topological graph...')
@@ -28,10 +35,7 @@ giant = max(components, key=len)
 print(f'Giant connected component: {len(giant)} vertices ({len(giant)/G.number_of_nodes()*100:.1f}%).')
 
 # Verify nodes in Hubballi (lat 15.36) and Dharwad (lat 15.46) belong to the giant component
-conn2 = psycopg2.connect(
-    host='localhost', port=5434, dbname='iers_db',
-    user='iers_user', password='iers_dev_local'
-)
+conn2 = _connect()
 cur2 = conn2.cursor()
 
 # Find major trunk/primary node in Dharwad

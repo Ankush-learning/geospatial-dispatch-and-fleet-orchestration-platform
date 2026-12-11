@@ -82,7 +82,7 @@ The QGIS project is pre-configured and ready to load:
 - **Port**: `5434`
 - **Database**: `iers_db`
 - **User**: `iers_user`
-- **Password**: `iers_dev_local`
+- **Password**: set via `POSTGRES_PASSWORD` in `.env`
 - **Schema**: `iers`
 - **SSL Mode**: `disable`
 
